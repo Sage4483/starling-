@@ -1,8 +1,8 @@
 diff --git a/crates/sunrise-mod-api-gen/src/patch.rs b/crates/sunrise-mod-api-gen/src/patch.rs
-index ef85e743..8ca842f4 100644
+index ef85e743..47af9575 100644
 --- a/crates/sunrise-mod-api-gen/src/patch.rs
 +++ b/crates/sunrise-mod-api-gen/src/patch.rs
-@@ -466,6 +466,18 @@ impl Source {
+@@ -466,6 +466,30 @@ impl Source {
      /// Under a pinned lower crate's cfg the scope is then configured: an item that build leaves
      /// out is dropped, and a gate it decided is gone.
      pub(crate) fn module(&mut self, path: &str) -> Result<&Module, String> {
@@ -17,11 +17,23 @@ index ef85e743..8ca842f4 100644
 +            if !known && !first.is_empty() {
 +                self.load(&first)?;
 +            }
++            // A crate the layout lists by its modules alone (`sunrise_client::client_lib`) still
++            // answers to its own name: a mirrored `use sunrise_client::…` names the crate root.
++            if !self.files.contains_key(path)
++                && !path.contains("::")
++                && let Ok((_, lib)) = crate::source::crate_root(&self.root, path)
++            {
++                self.files.entry(path.to_owned()).or_default().push(SourceFile {
++                    path: lib,
++                    cfg: Vec::new(),
++                    included: false,
++                });
++            }
 +        }
          if !self.parsed.contains_key(path) {
              let files = self.files.get(path).cloned().unwrap_or_default();
              // The fragments the index followed; only their invocations are dropped below.
-@@ -1026,7 +1038,13 @@ pub(crate) fn replaceable_with_binding(
+@@ -1026,7 +1050,13 @@ pub(crate) fn replaceable_with_binding(
          }
      }
      if let Some(block) = &found.owner
