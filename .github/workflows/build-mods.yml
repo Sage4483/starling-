@@ -98,23 +98,33 @@ jobs:
         if: inputs.diag
         working-directory: starling
         run: |
-          set -x
           python3 - <<'PY'
-          import json, re
+          import json
           doc = json.load(open("functions.json"))
-          s = json.dumps(doc)
-          print("ClientGame mentions:", s.count("ClientGame"))
-          for k in ("draw_options","options_drag","options_key","options_mouse","options_scroll","tick_frame_visuals","native_client_tick_post","native_render_frame_pre"):
-              print(k, k in s)
-          for m in sorted(set(re.findall(r'"sunrise_client_gameplay::[^"]{0,160}"', s)))[:25]:
-              print("KEY", m)
-          print("--- staged source marker ---")
-          print(open("crates/sunrise-client-gameplay/src/game/interface/options.rs").read().count("replaceable"))
+          print("DOC SECTIONS:", {k: (type(v).__name__, len(v) if hasattr(v,"__len__") else None) for k, v in doc.items()})
+          text = json.dumps(doc)
+          i = text.find("draw_options")
+          print("CONTEXT:", text[max(0,i-400):i+300])
+          fn = doc.get("functions") or {}
+          print("function keys:", len(fn))
+          import re
+          ks = [k for k in fn if "options" in k or "draw_options" in k]
+          print("options-like keys:", ks[:10])
+          for sec in doc:
+              v = doc[sec]
+              if isinstance(v, dict):
+                  hits = [k for k in v if "draw_options" in k]
+                  if hits:
+                      print("SECTION", sec, "has", len(hits), "e.g.", hits[:3], "value:", json.dumps(v[hits[0]])[:300])
+          for k in ("draw_options","options_drag","tick_frame_visuals","native_client_tick_post","native_render_frame_pre","turn_player"):
+              print(k, "in functions:", any(k in key for key in fn), "raw:", k in text)
           PY
       - name: prepare the mod API as dylibs
+        if: ${{ !inputs.diag }}
         working-directory: starling
         run: RUSTFLAGS="-C prefer-dynamic" python3 tools/android_native_sdk.py prepare
       - name: the patch tool (the mixin mods' helper), without prefer-dynamic
+        if: ${{ !inputs.diag }}
         working-directory: starling
         run: |
           set -e
@@ -122,6 +132,7 @@ jobs:
           echo "SUNRISE_ANDROID_PATCH=$PWD/target/release/sunrise-android-patch" >> $GITHUB_ENV
           ls -l target/release/sunrise-android-patch
       - name: compile the mods
+        if: ${{ !inputs.diag }}
         working-directory: starling
         env:
           MODS: ${{ inputs.mods }}
@@ -134,6 +145,7 @@ jobs:
           ls -la native-libs
           cat native-libs/native-mods.json
       - name: build
+        if: ${{ !inputs.diag }}
         working-directory: starling
         env:
           RUSTFLAGS: -C prefer-dynamic
