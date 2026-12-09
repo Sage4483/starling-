@@ -1,0 +1,106 @@
+diff --git a/crates/sunrise-mod-api-gen/src/replace.rs b/crates/sunrise-mod-api-gen/src/replace.rs
+index 26b5f36a..aafb25f9 100644
+--- a/crates/sunrise-mod-api-gen/src/replace.rs
++++ b/crates/sunrise-mod-api-gen/src/replace.rs
+@@ -13,7 +13,7 @@
+ //! line it annotates, so the staged source's line numbers are the pinned source's.
+ use crate::source::{self};
+ use mod_source::modules::ModuleFile;
+-use quote::quote;
++use quote::{ToTokens, quote};
+ use std::{
+     collections::{BTreeMap, BTreeSet},
+     fs,
+@@ -55,6 +55,27 @@ pub fn eligible(attrs: &[syn::Attribute], sig: &syn::Signature) -> bool {
+     signature_exclusion(attrs, sig).is_none()
+ }
+ 
++/// Whether `attrs` gate an item only on `feature = "client"`, the build the index and the slots
++/// are made for: a gate that build always passes hides nothing, so such an item is not conditional.
++pub(crate) fn client_only(attrs: &[syn::Attribute]) -> bool {
++    let mut seen = false;
++    for attr in attrs {
++        if !(attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr")) {
++            continue;
++        }
++        seen = true;
++        if !attr.to_token_stream().to_string().contains("feature = \"client\"") {
++            return false;
++        }
++    }
++    seen
++}
++
++/// `mod_source::modules::gated`, but a client-only gate does not hide the item from a client build.
++pub(crate) fn hidden(attrs: &[syn::Attribute]) -> bool {
++    mod_source::modules::gated(attrs) && !client_only(attrs)
++}
++
+ pub(crate) enum CandidateExclusion {
+     Signature(&'static str),
+     GenericImpl,
+@@ -113,7 +134,9 @@ pub(crate) fn signature_exclusion(
+         .or_else(|| {
+             attrs.iter().find_map(|attr| {
+                 let path = attr.path();
+-                if path.is_ident("cfg") || path.is_ident("cfg_attr") {
++                if (path.is_ident("cfg") || path.is_ident("cfg_attr"))
++                    && !client_only(std::slice::from_ref(attr))
++                {
+                     Some("conditional function")
+                 } else if path.is_ident("test") {
+                     Some("test function")
+@@ -450,7 +473,7 @@ fn functions<'a>(
+ ) {
+     for item in items {
+         match item {
+-            Item::Mod(inline) if !mod_source::modules::gated(&inline.attrs) => {
++            Item::Mod(inline) if !hidden(&inline.attrs) => {
+                 if let Some((_, inner)) = &inline.content
+                     && !mod_source::modules::test_only(&inline.attrs)
+                 {
+@@ -464,7 +487,7 @@ fn functions<'a>(
+                 }
+             }
+             Item::Fn(function)
+-                if !mod_source::modules::gated(&function.attrs)
++                if !hidden(&function.attrs)
+                     && candidate_exclusion(&function.attrs, &function.sig, None, false)
+                         .is_none() =>
+             {
+@@ -481,7 +504,7 @@ fn functions<'a>(
+                 });
+             }
+             Item::Impl(block)
+-                if !mod_source::modules::gated(&block.attrs)
++                if !hidden(&block.attrs)
+                     && matches!(&*block.self_ty, Type::Path(ty) if ty.qself.is_none()) =>
+             {
+                 if !lifetimes_only(&block.generics) {
+@@ -565,7 +588,7 @@ fn inventory(
+             Item::Mod(inline) => {
+                 if let Some((_, inner)) = &inline.content {
+                     let reason = inherited.or_else(|| {
+-                        (mod_source::modules::gated(&inline.attrs)
++                        (hidden(&inline.attrs)
+                             || mod_source::modules::test_only(&inline.attrs))
+                         .then_some("conditional/test module")
+                     });
+@@ -582,7 +605,7 @@ fn inventory(
+             Item::Fn(function) => record(&function.attrs, &function.sig, inherited, counts),
+             Item::Impl(block) => {
+                 let reason = inherited.or_else(|| {
+-                    if mod_source::modules::gated(&block.attrs) {
++                    if hidden(&block.attrs) {
+                         Some("conditional impl")
+                     } else if !lifetimes_only(&block.generics) {
+                         Some("impl type/const generics")
+@@ -707,7 +730,7 @@ pub(crate) fn marked(root: &Path, layout: source::SourceLayout) -> Result<Vec<Ma
+                                     None => None,
+                                 }
+                                 .or_else(|| {
+-                                    mod_source::modules::gated(&block.attrs)
++                                    hidden(&block.attrs)
+                                         .then_some("conditional impl")
+                                 });
+                             if let Some(reason) = reason {
