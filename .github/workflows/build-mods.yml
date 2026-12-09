@@ -21,6 +21,10 @@ on:
         description: "print the function index entries for the nine injection points"
         type: boolean
         default: false
+      patch_only:
+        description: "stop once the mods have compiled, without an APK"
+        type: boolean
+        default: false
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -58,7 +62,6 @@ jobs:
           git apply --verbose "$GITHUB_WORKSPACE/mods-seed.patch"
           git apply --verbose "$GITHUB_WORKSPACE/bugfix-091.patch"
           git apply --verbose "$GITHUB_WORKSPACE/mods-targets-091.patch"
-          git apply --verbose "$GITHUB_WORKSPACE/mods-cfgclient-091.patch"
           git apply --verbose "$GITHUB_WORKSPACE/mods-cfgclient-091.patch"
           mkdir -p mods
           cp "$GITHUB_WORKSPACE"/mods/*.smod mods/
@@ -147,7 +150,7 @@ jobs:
           ls -la native-libs
           cat native-libs/native-mods.json
       - name: build
-        if: ${{ !inputs.diag }}
+        if: ${{ !inputs.diag && !inputs.patch_only }}
         working-directory: starling
         env:
           RUSTFLAGS: -C prefer-dynamic
@@ -157,6 +160,7 @@ jobs:
           ls -l target/android/*.apk
           unzip -l target/android/starling-*.apk | grep -c "assets/native-libs" || true
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.diag && !inputs.patch_only }}
         with:
           name: apk-mods-091
           path: starling/target/android/starling-*.apk
