@@ -17,6 +17,10 @@ on:
         description: "build from the staged game (needed by mods with [native.*] rows)"
         type: boolean
         default: true
+      diag:
+        description: "print the function index entries for the nine injection points"
+        type: boolean
+        default: false
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -90,6 +94,23 @@ jobs:
           rsync -a --delete --exclude .git --exclude target "$staged/" ./
           ls functions.json internals.json loops.json
           echo "SUNRISE_UNSTAGED_SOURCE=$RUNNER_TEMP/staging/stage-in" >> $GITHUB_ENV
+      - name: inspect the function index
+        if: inputs.diag
+        working-directory: starling
+        run: |
+          set -x
+          python3 - <<'PY'
+          import json, re
+          doc = json.load(open("functions.json"))
+          s = json.dumps(doc)
+          print("ClientGame mentions:", s.count("ClientGame"))
+          for k in ("draw_options","options_drag","options_key","options_mouse","options_scroll","tick_frame_visuals","native_client_tick_post","native_render_frame_pre"):
+              print(k, k in s)
+          for m in sorted(set(re.findall(r'"sunrise_client_gameplay::[^"]{0,160}"', s)))[:25]:
+              print("KEY", m)
+          print("--- staged source marker ---")
+          print(open("crates/sunrise-client-gameplay/src/game/interface/options.rs").read().count("replaceable"))
+          PY
       - name: prepare the mod API as dylibs
         working-directory: starling
         run: RUSTFLAGS="-C prefer-dynamic" python3 tools/android_native_sdk.py prepare
