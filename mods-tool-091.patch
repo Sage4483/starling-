@@ -1,5 +1,5 @@
 diff --git a/crates/sunrise-mod-api-gen/src/patch.rs b/crates/sunrise-mod-api-gen/src/patch.rs
-index ef85e743..2c42274e 100644
+index ef85e743..8ca842f4 100644
 --- a/crates/sunrise-mod-api-gen/src/patch.rs
 +++ b/crates/sunrise-mod-api-gen/src/patch.rs
 @@ -466,6 +466,18 @@ impl Source {
@@ -21,6 +21,21 @@ index ef85e743..2c42274e 100644
          if !self.parsed.contains_key(path) {
              let files = self.files.get(path).cloned().unwrap_or_default();
              // The fragments the index followed; only their invocations are dropped below.
+@@ -1026,7 +1038,13 @@ pub(crate) fn replaceable_with_binding(
+         }
+     }
+     if let Some(block) = &found.owner
+-        && block.attrs.iter().any(|attr| attr.path().is_ident("cfg"))
++        && block.attrs.iter().any(|attr| {
++            // The client's own gameplay sits under `#[cfg(feature = "client")]`, and this build is
++            // that client: the gate hides nothing here. Any other `cfg` still means one copy can't
++            // stand for the builds it is missing from.
++            attr.path().is_ident("cfg")
++                && !attr.to_token_stream().to_string().contains("feature = \"client\"")
++        })
+     {
+         return Err("its `impl` is compiled only under a `cfg`".into());
+     }
 diff --git a/crates/sunrise-mod-api-gen/src/replace.rs b/crates/sunrise-mod-api-gen/src/replace.rs
 index 26b5f36a..aafb25f9 100644
 --- a/crates/sunrise-mod-api-gen/src/replace.rs
