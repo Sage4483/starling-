@@ -1,5 +1,5 @@
 diff --git a/crates/sunrise-gameplay-common/src/game/entities/minecarts.rs b/crates/sunrise-gameplay-common/src/game/entities/minecarts.rs
-index 93f1d76b..4d25cf92 100644
+index 93f1d76b..51b3b0db 100644
 --- a/crates/sunrise-gameplay-common/src/game/entities/minecarts.rs
 +++ b/crates/sunrise-gameplay-common/src/game/entities/minecarts.rs
 @@ -12,7 +12,7 @@ pub(in crate::game) mod save_lending;
@@ -19,7 +19,7 @@ index 93f1d76b..4d25cf92 100644
 +                // A sturdy top face (`isFaceSturdy(UP)`) is what vanilla asks
 +                // of a dismount floor: a top slab has one, a bottom slab and a
 +                // fence do not, a full cube does.
-+                if below.sturdy_full & (1 << Direction::Up as u8) != 0
++                if below.sturdy_full & (1u8 << Direction::Up as u8) != 0
                      && !here.full_collision
                      && !head.full_collision
                      && here.fluid == Fluid::None
@@ -56,7 +56,7 @@ index 979beec1..e5940b6f 100644
                          // boat again by id (it is gone: this boat's pass
                          // ends), count its passengers again, and board the
 diff --git a/crates/sunrise-gameplay/src/game/entities/boats/mod.rs b/crates/sunrise-gameplay/src/game/entities/boats/mod.rs
-index fa74ac5e..3f215723 100644
+index fa74ac5e..78a4028b 100644
 --- a/crates/sunrise-gameplay/src/game/entities/boats/mod.rs
 +++ b/crates/sunrise-gameplay/src/game/entities/boats/mod.rs
 @@ -9,7 +9,7 @@ use crate::game::server_side::lan_entities::commit_next_entity_id;
@@ -191,7 +191,7 @@ index fa74ac5e..3f215723 100644
 +                .facts()
 +                .get(self.common.world.block(bx, by - 1, bz));
 +            // A top slab has a sturdy up face, a bottom slab and a fence do not.
-+            if below.sturdy_full & (1 << Direction::Up as u8) == 0 {
++            if below.sturdy_full & (1u8 << Direction::Up as u8) == 0 {
 +                continue;
 +            }
 +            // The passenger must fit: a bottom slab in the cell above the floor
