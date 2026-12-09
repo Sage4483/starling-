@@ -59,6 +59,7 @@ jobs:
           git apply --verbose "$GITHUB_WORKSPACE/bugfix-091.patch"
           git apply --verbose "$GITHUB_WORKSPACE/mods-targets-091.patch"
           git apply --verbose "$GITHUB_WORKSPACE/mods-cfgclient-091.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/mods-cfgclient-091.patch"
           mkdir -p mods
           cp "$GITHUB_WORKSPACE"/mods/*.smod mods/
           git add -A
