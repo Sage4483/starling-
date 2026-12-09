@@ -5,13 +5,14 @@ name: build-mods
 #
 # With `staged` (the default, as the arm64 release build), the tree is the staged game
 # (tools/prebuilt_game.py stage), which mods with `[native.*]` rows — Frontier, Gamma, Supercam —
-# are built against; the unstaged copy of the same commit is SUNRISE_UNSTAGED_SOURCE.
+# are built against; the stage's own `stage-in` copy (post-widen, the one functions.json was made from) is
+# SUNRISE_UNSTAGED_SOURCE.
 on:
   workflow_dispatch:
     inputs:
       mods:
         description: "mods in mods/ to compile, by file name without .smod"
-        default: "bridging ultimine supercam appleskin jade shulker guideme frontier gamma"
+        default: "bridging ultimine supercam appleskin jade shulker frontier gamma"
       staged:
         description: "build from the staged game (needed by mods with [native.*] rows)"
         type: boolean
@@ -85,11 +86,10 @@ jobs:
         working-directory: starling
         run: |
           set -ex
-          rsync -a --exclude .git --exclude target ./ "$RUNNER_TEMP/unstaged/"
           staged=$(python3 tools/prebuilt_game.py stage "$RUNNER_TEMP/staging" --widen | tail -1)
           rsync -a --delete --exclude .git --exclude target "$staged/" ./
           ls functions.json internals.json loops.json
-          echo "SUNRISE_UNSTAGED_SOURCE=$RUNNER_TEMP/unstaged" >> $GITHUB_ENV
+          echo "SUNRISE_UNSTAGED_SOURCE=$RUNNER_TEMP/staging/stage-in" >> $GITHUB_ENV
       - name: prepare the mod API as dylibs
         working-directory: starling
         run: RUSTFLAGS="-C prefer-dynamic" python3 tools/android_native_sdk.py prepare
