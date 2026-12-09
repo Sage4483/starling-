@@ -1,13 +1,21 @@
 name: build-mods
-# Starling 0.9.1 with the Chinese translation and a set of native mods compiled into the APK's
+# Starling 0.9.1 with the Chinese translation and the native mods compiled into the APK's
 # `native-libs` (tools/android_native_sdk.py mods): the game opens them at its start, no compile,
 # no download (NativeMods.seedFromAssets, mods-seed.patch).
+#
+# With `staged` (the default, as the arm64 release build), the tree is the staged game
+# (tools/prebuilt_game.py stage), which mods with `[native.*]` rows — Frontier, Gamma, Supercam —
+# are built against; the unstaged copy of the same commit is SUNRISE_UNSTAGED_SOURCE.
 on:
   workflow_dispatch:
     inputs:
       mods:
         description: "mods in mods/ to compile, by file name without .smod"
-        default: "bridging ultimine supercam appleskin jade shulker guideme"
+        default: "bridging ultimine supercam appleskin jade shulker guideme frontier gamma"
+      staged:
+        description: "build from the staged game (needed by mods with [native.*] rows)"
+        type: boolean
+        default: true
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -70,6 +78,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: starling
+      - name: the unstaged source and the staged game
+        if: inputs.staged
+        working-directory: starling
+        run: |
+          set -ex
+          rsync -a --exclude .git --exclude target ./ "$RUNNER_TEMP/unstaged/"
+          staged=$(python3 tools/prebuilt_game.py stage "$RUNNER_TEMP/staging" --widen | tail -1)
+          rsync -a --delete --exclude .git --exclude target "$staged/" ./
+          ls functions.json internals.json loops.json
+          echo "SUNRISE_UNSTAGED_SOURCE=$RUNNER_TEMP/unstaged" >> $GITHUB_ENV
       - name: prepare the mod API as dylibs
         working-directory: starling
         run: RUSTFLAGS="-C prefer-dynamic" python3 tools/android_native_sdk.py prepare
