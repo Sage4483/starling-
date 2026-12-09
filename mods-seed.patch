@@ -1,8 +1,8 @@
 diff --git a/packaging/android/build_apk.py b/packaging/android/build_apk.py
-index 1d5f2ede..fe81c75f 100644
+index 1d5f2ede..1175ac70 100644
 --- a/packaging/android/build_apk.py
 +++ b/packaging/android/build_apk.py
-@@ -335,6 +335,12 @@ def assets(out, abi=None):
+@@ -335,6 +335,19 @@ def assets(out, abi=None):
      zip_folder(HERE.parent / "lowbudget" / "pack", folder / "lowbudget.zip")
      zip_folder(HERE.parent / "shaderpacks" / "starling-visuals", folder / "StarlingVisuals.zip")
      shutil.copyfile(folder / "StarlingVisuals.zip", out / "StarlingVisuals.zip")
@@ -12,14 +12,21 @@ index 1d5f2ede..fe81c75f 100644
 +    native_libs = ROOT / "native-libs"
 +    if native_libs.is_dir():
 +        shutil.copytree(native_libs, folder / "native-libs")
++    # The packages of the same mods, which the game's folder has to list for their libraries to
++    # open (native_libs_at_start): seeded beside them (NativeMods.seedPackages).
++    packages = sorted((ROOT / "mods").glob("*.smod"))
++    if packages:
++        (folder / "smods").mkdir(exist_ok=True)
++        for package in packages:
++            shutil.copyfile(package, folder / "smods" / package.name)
      return folder
  
  
 diff --git a/packaging/android/java/io/github/juanluci/starling/NativeMods.java b/packaging/android/java/io/github/juanluci/starling/NativeMods.java
-index edf4b21d..893054bd 100644
+index edf4b21d..7f20770d 100644
 --- a/packaging/android/java/io/github/juanluci/starling/NativeMods.java
 +++ b/packaging/android/java/io/github/juanluci/starling/NativeMods.java
-@@ -156,6 +156,52 @@ final class NativeMods {
+@@ -156,6 +156,95 @@ final class NativeMods {
          }
      }
  
@@ -30,15 +37,58 @@ index edf4b21d..893054bd 100644
 +     * (android_lib.rs `native-libs`). An install of the APK carries its own mods, so a phone that
 +     * has them already is left as it is.
 +     */
-+    static void seedFromAssets(Context context) {
++    static void seedFromAssets(Context context, File gameFolder) {
 +        File target = new File(context.getFilesDir(), "native-libs");
-+        if (new File(target, "native-mods.json").isFile()) {
++        if (!new File(target, "native-mods.json").isFile()) {
++            try {
++                copyAssetTree(context, "native-libs", target);
++            } catch (IOException e) {
++                android.util.Log.w("Starling", "native mods not seeded: " + e);
++            }
++        }
++        // The packages too: the game opens the libraries of the mods the folder lists, and drops
++        // every library whose mod is not there (native_libs_at_start). A start without them plays
++        // the built-ins alone.
++        seedPackages(context, new File(gameFolder, "sunrise-native-mods"));
++    }
++
++    /** Every `.smod` in `assets/smods`, into the mods folder, never over one already there. */
++    private static void seedPackages(Context context, File folder) {
++        String[] names;
++        try {
++            names = context.getAssets().list("smods");
++        } catch (IOException e) {
++            android.util.Log.w("Starling", "native mod packages not listed: " + e);
 +            return;
 +        }
-+        try {
-+            copyAssetTree(context, "native-libs", target);
-+        } catch (IOException e) {
-+            android.util.Log.w("Starling", "native mods not seeded: " + e);
++        if (names == null || names.length == 0) {
++            return;
++        }
++        if (!folder.isDirectory() && !folder.mkdirs()) {
++            android.util.Log.w("Starling", "native mod folder not made: " + folder);
++            return;
++        }
++        for (String name : names) {
++            if (!name.endsWith(".smod")) {
++                continue;
++            }
++            File dest = new File(folder, name);
++            if (dest.isFile()) {
++                continue;
++            }
++            try {
++                java.io.InputStream in = context.getAssets().open("smods/" + name);
++                java.io.OutputStream out = new java.io.FileOutputStream(dest);
++                byte[] buffer = new byte[1 << 16];
++                int read;
++                while ((read = in.read(buffer)) > 0) {
++                    out.write(buffer, 0, read);
++                }
++                out.close();
++                in.close();
++            } catch (IOException e) {
++                android.util.Log.w("Starling", "native mod package not seeded: " + name, e);
++            }
 +        }
 +    }
 +
@@ -73,15 +123,17 @@ index edf4b21d..893054bd 100644
          new File(dir, "current").delete();
          new File(dir, "starts").delete();
 diff --git a/packaging/android/java/io/github/juanluci/starling/StarlingActivity.java b/packaging/android/java/io/github/juanluci/starling/StarlingActivity.java
-index a64cd391..a0482e9e 100644
+index a64cd391..a901d58c 100644
 --- a/packaging/android/java/io/github/juanluci/starling/StarlingActivity.java
 +++ b/packaging/android/java/io/github/juanluci/starling/StarlingActivity.java
-@@ -201,6 +201,8 @@ public class StarlingActivity extends NativeActivity {
+@@ -201,6 +201,10 @@ public class StarlingActivity extends NativeActivity {
      @Override
      protected void onCreate(Bundle savedInstanceState) {
          StartupRecovery.begin(this);
-+        // Starling: the native mods this APK ships (assets/native-libs), before the game reads them.
-+        NativeMods.seedFromAssets(this);
++        // Starling: the native mods this APK ships (assets/native-libs, assets/smods), before the
++        // game reads them.
++        NativeMods.seedFromAssets(
++                this, GameFolder.choose(getFilesDir(), sharedFolder(this)).root());
          loadGame();
          // Before super.onCreate starts the game's thread, which reads it first thing.
          onStorage(sharedFolder(this));
