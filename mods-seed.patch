@@ -1,8 +1,8 @@
 diff --git a/packaging/android/build_apk.py b/packaging/android/build_apk.py
-index 1d5f2ede..1175ac70 100644
+index 1d5f2ede..9baff0b1 100644
 --- a/packaging/android/build_apk.py
 +++ b/packaging/android/build_apk.py
-@@ -335,6 +335,19 @@ def assets(out, abi=None):
+@@ -335,6 +335,32 @@ def assets(out, abi=None):
      zip_folder(HERE.parent / "lowbudget" / "pack", folder / "lowbudget.zip")
      zip_folder(HERE.parent / "shaderpacks" / "starling-visuals", folder / "StarlingVisuals.zip")
      shutil.copyfile(folder / "StarlingVisuals.zip", out / "StarlingVisuals.zip")
@@ -14,11 +14,24 @@ index 1d5f2ede..1175ac70 100644
 +        shutil.copytree(native_libs, folder / "native-libs")
 +    # The packages of the same mods, which the game's folder has to list for their libraries to
 +    # open (native_libs_at_start): seeded beside them (NativeMods.seedPackages).
-+    packages = sorted((ROOT / "mods").glob("*.smod"))
-+    if packages:
++    # Only the packages whose library this build made: a package without one is a mod the player
++    # would be asked to compile, never the one the APK ships.
++    built = native_libs / "native-mods.json"
++    ids = set()
++    if built.is_file():
++        for entry in json.loads(built.read_text()).get("libraries", []):
++            ids.add(entry.get("mod"))
++    for package in sorted((ROOT / "mods").glob("*.smod")):
++        try:
++            with zipfile.ZipFile(package) as bundle:
++                text = bundle.read("sunrise-mod.toml").decode("utf-8")
++        except (OSError, KeyError, zipfile.BadZipFile):
++            continue
++        match = re.search(r'^\[mod\]\s*$.*?^id\s*=\s*"([^"]+)"', text, re.S | re.M)
++        if match is None or match.group(1) not in ids:
++            continue
 +        (folder / "smods").mkdir(exist_ok=True)
-+        for package in packages:
-+            shutil.copyfile(package, folder / "smods" / package.name)
++        shutil.copyfile(package, folder / "smods" / package.name)
      return folder
  
  
