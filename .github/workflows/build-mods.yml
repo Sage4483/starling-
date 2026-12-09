@@ -61,6 +61,7 @@ jobs:
           git apply --verbose "$GITHUB_WORKSPACE/jei-zh-091.patch"
           git apply --verbose "$GITHUB_WORKSPACE/mods-seed.patch"
           git apply --verbose "$GITHUB_WORKSPACE/bugfix-091.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/mods-shipped-091.patch"
           git apply --verbose "$GITHUB_WORKSPACE/mods-targets-091.patch"
           git apply --verbose "$GITHUB_WORKSPACE/mods-tool-091.patch"
           mkdir -p mods
