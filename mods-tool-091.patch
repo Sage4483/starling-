@@ -1,3 +1,26 @@
+diff --git a/crates/sunrise-mod-api-gen/src/patch.rs b/crates/sunrise-mod-api-gen/src/patch.rs
+index ef85e743..2c42274e 100644
+--- a/crates/sunrise-mod-api-gen/src/patch.rs
++++ b/crates/sunrise-mod-api-gen/src/patch.rs
+@@ -466,6 +466,18 @@ impl Source {
+     /// Under a pinned lower crate's cfg the scope is then configured: an item that build leaves
+     /// out is dropped, and a gate it decided is gone.
+     pub(crate) fn module(&mut self, path: &str) -> Result<&Module, String> {
++        // A mirrored module's own imports can name a crate the layout files never registered (the
++        // client's runtime crate): read that crate before deciding the module is missing.
++        if !self.files.contains_key(path) {
++            let first = path.split("::").next().unwrap_or(path).to_owned();
++            let known = self
++                .files
++                .keys()
++                .any(|key| key == &first || key.starts_with(&format!("{first}::")));
++            if !known && !first.is_empty() {
++                self.load(&first)?;
++            }
++        }
+         if !self.parsed.contains_key(path) {
+             let files = self.files.get(path).cloned().unwrap_or_default();
+             // The fragments the index followed; only their invocations are dropped below.
 diff --git a/crates/sunrise-mod-api-gen/src/replace.rs b/crates/sunrise-mod-api-gen/src/replace.rs
 index 26b5f36a..aafb25f9 100644
 --- a/crates/sunrise-mod-api-gen/src/replace.rs
