@@ -51,10 +51,11 @@ jobs:
           git apply --verbose "$GITHUB_WORKSPACE/hanhua-091.patch"
           git apply --verbose "$GITHUB_WORKSPACE/jei-zh-091.patch"
           git apply --verbose "$GITHUB_WORKSPACE/mods-seed.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/bugfix-091.patch"
           mkdir -p mods
           cp "$GITHUB_WORKSPACE"/mods/*.smod mods/
           git add -A
-          git -c user.email=ci@starling.local -c user.name=starling-ci commit -qm "0.9.1 zh + mods"
+          git -c user.email=ci@starling.local -c user.name=starling-ci commit -qm "0.9.1 zh + mods + vehicle fixes"
           echo "SUNRISE_ANDROID_KEYSTORE=/tmp/kit/starling.keystore" >> $GITHUB_ENV
           echo "SUNRISE_ANDROID_KEY_ALIAS=starling" >> $GITHUB_ENV
           echo "SUNRISE_ANDROID_STORE_PASSWORD=starling123" >> $GITHUB_ENV
