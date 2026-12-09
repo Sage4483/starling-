@@ -1,0 +1,87 @@
+diff --git a/packaging/android/build_apk.py b/packaging/android/build_apk.py
+index 1d5f2ede..fe81c75f 100644
+--- a/packaging/android/build_apk.py
++++ b/packaging/android/build_apk.py
+@@ -335,6 +335,12 @@ def assets(out, abi=None):
+     zip_folder(HERE.parent / "lowbudget" / "pack", folder / "lowbudget.zip")
+     zip_folder(HERE.parent / "shaderpacks" / "starling-visuals", folder / "StarlingVisuals.zip")
+     shutil.copyfile(folder / "StarlingVisuals.zip", out / "StarlingVisuals.zip")
++    # Starling: native mods compiled into this build (`tools/android_native_sdk.py mods`), the
++    # folder the game opens at its start, carried in the assets and seeded on the first start
++    # (NativeMods.seedFromAssets).
++    native_libs = ROOT / "native-libs"
++    if native_libs.is_dir():
++        shutil.copytree(native_libs, folder / "native-libs")
+     return folder
+ 
+ 
+diff --git a/packaging/android/java/io/github/juanluci/starling/NativeMods.java b/packaging/android/java/io/github/juanluci/starling/NativeMods.java
+index edf4b21d..893054bd 100644
+--- a/packaging/android/java/io/github/juanluci/starling/NativeMods.java
++++ b/packaging/android/java/io/github/juanluci/starling/NativeMods.java
+@@ -156,6 +156,52 @@ final class NativeMods {
+         }
+     }
+ 
++    /**
++     * Starling: the native mod libraries this APK was built with, in its assets
++     * (`assets/native-libs`: `native-mods.json`, each mod's `lib<id>.so` and its package), copied
++     * into the app's own files on the first start, where the game opens them
++     * (android_lib.rs `native-libs`). An install of the APK carries its own mods, so a phone that
++     * has them already is left as it is.
++     */
++    static void seedFromAssets(Context context) {
++        File target = new File(context.getFilesDir(), "native-libs");
++        if (new File(target, "native-mods.json").isFile()) {
++            return;
++        }
++        try {
++            copyAssetTree(context, "native-libs", target);
++        } catch (IOException e) {
++            android.util.Log.w("Starling", "native mods not seeded: " + e);
++        }
++    }
++
++    /** Every file under the asset `path`, into `target`. An empty listing is a file, not a folder. */
++    private static void copyAssetTree(Context context, String path, File target) throws IOException {
++        String[] children = context.getAssets().list(path);
++        if (children == null) {
++            return;
++        }
++        if (children.length == 0) {
++            File parent = target.getParentFile();
++            if (parent != null) {
++                parent.mkdirs();
++            }
++            try (java.io.InputStream in = context.getAssets().open(path);
++                    java.io.OutputStream out = new java.io.FileOutputStream(target)) {
++                byte[] buffer = new byte[1 << 16];
++                int read;
++                while ((read = in.read(buffer)) > 0) {
++                    out.write(buffer, 0, read);
++                }
++            }
++            return;
++        }
++        target.mkdirs();
++        for (String child : children) {
++            copyAssetTree(context, path + "/" + child, new File(target, child));
++        }
++    }
++
+     private static void setAside(File dir, String notice) {
+         new File(dir, "current").delete();
+         new File(dir, "starts").delete();
+diff --git a/packaging/android/java/io/github/juanluci/starling/StarlingActivity.java b/packaging/android/java/io/github/juanluci/starling/StarlingActivity.java
+index a64cd391..a0482e9e 100644
+--- a/packaging/android/java/io/github/juanluci/starling/StarlingActivity.java
++++ b/packaging/android/java/io/github/juanluci/starling/StarlingActivity.java
+@@ -201,6 +201,8 @@ public class StarlingActivity extends NativeActivity {
+     @Override
+     protected void onCreate(Bundle savedInstanceState) {
+         StartupRecovery.begin(this);
++        // Starling: the native mods this APK ships (assets/native-libs), before the game reads them.
++        NativeMods.seedFromAssets(this);
+         loadGame();
+         // Before super.onCreate starts the game's thread, which reads it first thing.
+         onStorage(sharedFolder(this));
