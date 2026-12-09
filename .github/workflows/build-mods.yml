@@ -91,6 +91,13 @@ jobs:
       - name: prepare the mod API as dylibs
         working-directory: starling
         run: RUSTFLAGS="-C prefer-dynamic" python3 tools/android_native_sdk.py prepare
+      - name: the patch tool (the mixin mods' helper), without prefer-dynamic
+        working-directory: starling
+        run: |
+          set -e
+          cargo build --release -q -p sunrise-native-build --bin sunrise-android-patch
+          echo "SUNRISE_ANDROID_PATCH=$PWD/target/release/sunrise-android-patch" >> $GITHUB_ENV
+          ls -l target/release/sunrise-android-patch
       - name: compile the mods
         working-directory: starling
         env:
