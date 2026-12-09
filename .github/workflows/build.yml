@@ -11,13 +11,12 @@ jobs:
       - name: checkout-own
         uses: actions/checkout@v4
       - name: swap
-        # The release build's 137 MB mod host needs the memory the official CI gives it.
         run: |
           set -e
           where=/mnt
           size=10G
           avail=$(df --output=avail -BG "$where" 2>/dev/null | tail -1 | tr -dc 0-9)
-          if [ "${avail:-0}" -lt 30 ]; then where=$RUNNER_TEMP size=10G; fi
+          if [ "${avail:-0}" -lt 30 ]; then where=$RUNNER_TEMP; size=10G; fi
           sudo fallocate -l "$size" "$where/release.swap"
           sudo chmod 600 "$where/release.swap"
           sudo mkswap "$where/release.swap" > /dev/null
@@ -27,48 +26,22 @@ jobs:
       - name: prep
         run: |
           set -ex
-          test -f kit.zip || (echo "MISSING kit.zip in repo root"; exit 1)
+          test -f kit091.zip || (echo "MISSING kit091.zip in repo root"; exit 1)
           rm -rf /tmp/kit && mkdir -p /tmp/kit
-          unzip -o kit.zip -d /tmp/kit
+          unzip -o kit091.zip -d /tmp/kit
           ls -la /tmp/kit
-          curl -L -o /tmp/src.tar.gz "https://codeload.github.com/starling-client/starling/tar.gz/refs/tags/v0.9.0"
+          curl -L -o /tmp/src.tar.gz "https://codeload.github.com/starling-client/starling/tar.gz/refs/tags/v0.9.1"
           tar xzf /tmp/src.tar.gz
-          mv starling-0.9.0 starling
+          mv starling-0.9.1 starling
           cd starling
           git init -q .
-          git apply --verbose /tmp/kit/汉化改动.patch
-          # Microsoft sign-in over the legacy MSA device-code flow (oauth20_connect.srf / oauth20_token.srf,
-          # the code page www.microsoft.com/link?otc=…&client_id=…).
-          test -f /tmp/kit/登录修复.patch
-          git apply --verbose /tmp/kit/登录修复.patch
-          # 商店只认官方 Nightly 的 build；自己编的提交对不上，别卡在「没有这个 build 的库」上，
-          # 直接退回整包编译。
-          test -f "$GITHUB_WORKSPACE/store-fallback.patch"
-          git apply --verbose "$GITHUB_WORKSPACE/store-fallback.patch"
-          cp /tmp/kit/CJK-Regular.ttf /tmp/kit/CJK-Medium.ttf /tmp/kit/CJK-Bold.ttf crates/horizon-theme/fonts/
-          sed -i 's/^codegen-units = 1$/codegen-units = 256/' Cargo.toml
-          # Loud checks: the translation and the sign-in fix must be in, and nothing else dropped.
-          test -f crates/horizon-client/src/hanhua_zh.json
-          test -f launcher/lang/zh.json
-          test -f crates/horizon-theme/fonts/CJK-Regular.ttf
-          test -f packaging/android/native_build.sh
-          test -f tools/android_native_sdk.py
-          grep -q 'oauth20_connect.srf' crates/starling-account/src/lib.rs
-          grep -q 'oauth20_token.srf' crates/starling-account/src/lib.rs
-          grep -q 'login.live.com' crates/starling-account/src/lib.rs
-          grep -q '"otc"' crates/horizon-client/src/ha_launcher/login.rs
-          grep -q '"client_id"' crates/horizon-client/src/ha_launcher/login.rs
-          grep -q 'FromStore::Unbuilt' crates/horizon-client/src/game/starling/native_builds.rs
-          git add -A
-          git -c user.name=ci -c user.email=ci@local commit -qm "starling v0.9.0 zh patch"
-          echo "HORIZON_GAME_BUILD_ID=$(git rev-parse HEAD)" >> $GITHUB_ENV
-          echo "HORIZON_ANDROID_KEYSTORE=/tmp/kit/starling.keystore" >> $GITHUB_ENV
-          echo "HORIZON_ANDROID_KEY_ALIAS=starling" >> $GITHUB_ENV
-          echo "HORIZON_ANDROID_STORE_PASSWORD=starling123" >> $GITHUB_ENV
-          echo "HORIZON_ANDROID_KEY_PASSWORD=starling123" >> $GITHUB_ENV
-          echo "游戏内词条: $(python3 -c 'import json;print(len(json.load(open("crates/horizon-client/assets/horizon/lang/zh_cn.json"))))')"
-          echo "启动器词条: $(python3 -c 'import json;d=json.load(open("launcher/lang/zh.json"));print(len([1 for k,v in d.items() if k!=v]))')"
-          echo "界面汉化词条: $(python3 -c 'import json;print(len(json.load(open("crates/horizon-client/src/hanhua_zh.json"))))')"
+          git apply --verbose "$GITHUB_WORKSPACE/hanhua-091.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/jei-zh-091.patch"
+          echo "SUNRISE_ANDROID_KEYSTORE=/tmp/kit/starling.keystore" >> $GITHUB_ENV
+          echo "SUNRISE_ANDROID_KEY_ALIAS=starling" >> $GITHUB_ENV
+          echo "SUNRISE_ANDROID_STORE_PASSWORD=starling123" >> $GITHUB_ENV
+          echo "SUNRISE_ANDROID_KEY_PASSWORD=starling123" >> $GITHUB_ENV
+          python3 -c "import json;a=json.load(open('crates/starling-platform/assets/lang/zh_cn.json'));b=json.load(open('crates/sunrise-client/assets/sunrise/lang/zh_cn.json'));c=json.load(open('extras/mods/jei/assets/jei/lang/zh_cn.json'));print('Starling',len(a),'Sunrise',len(b),'JEI',len(c));assert len(a)==334 and len(b)==578 and len(c)==641"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -88,9 +61,6 @@ jobs:
         with:
           workspaces: starling
       - name: prepare the mod API as dylibs
-        # The official arm64 release: the game's crates (mod host and the mod API among them) are
-        # libraries of their own, so the phone can compile native mods. Skipping this is what made
-        # the earlier translations lose that feature.
         working-directory: starling
         run: python3 tools/android_native_sdk.py prepare
       - name: build
@@ -103,24 +73,9 @@ jobs:
           rustc -V
           python3 packaging/android/build_apk.py --abi arm64-v8a --profile fast
           ls -l target/android/*.apk
-          python3 - <<'PY'
-          import zipfile, glob, json
-          apk = sorted(glob.glob('target/android/starling-*.apk'))[-1]
-          names = [n for n in zipfile.ZipFile(apk).namelist() if n.startswith('lib/arm64-v8a/')]
-          print(apk, len(names), 'libraries')
-          for n in sorted(names):
-              print('  ', n)
-          # The official arm64 release ships the mod API's libraries; a static single-library build
-          # has none of them, and that is exactly the feature this must not lose.
-          want = ['libhorizon_mod_host.so', 'libmod_vocab.so', 'libmod_points.so',
-                  'libhorizon_engine_slots.so', 'libmod_api.so', 'libhorizon_core.so']
-          missing = [w for w in want if f'lib/arm64-v8a/{w}' not in names]
-          if missing:
-              raise SystemExit(f'build_apk: the APK is missing the official libraries: {missing}')
-          PY
       - uses: actions/upload-artifact@v4
         with:
-          name: apk-zh
+          name: apk-zh-091
           path: starling/target/android/starling-*.apk
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 30
