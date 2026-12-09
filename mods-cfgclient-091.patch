@@ -1,0 +1,19 @@
+diff --git a/crates/sunrise-mod-api-gen/src/patch.rs b/crates/sunrise-mod-api-gen/src/patch.rs
+index ef85e743..869a0793 100644
+--- a/crates/sunrise-mod-api-gen/src/patch.rs
++++ b/crates/sunrise-mod-api-gen/src/patch.rs
+@@ -1026,7 +1026,13 @@ pub(crate) fn replaceable_with_binding(
+         }
+     }
+     if let Some(block) = &found.owner
+-        && block.attrs.iter().any(|attr| attr.path().is_ident("cfg"))
++        && block.attrs.iter().any(|attr| {
++            // Starling: the client's own gameplay lives under `#[cfg(feature = "client")]`, and this
++            // build is that client, so a copy out of it is the copy this build compiles. Any other
++            // condition still means one copy can't stand for the builds it is missing from.
++            attr.path().is_ident("cfg")
++                && !attr.to_token_stream().to_string().contains("feature = \"client\"")
++        })
+     {
+         return Err("its `impl` is compiled only under a `cfg`".into());
+     }
