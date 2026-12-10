@@ -147,7 +147,9 @@ jobs:
         run: |
           set -e
           packages=()
-          for id in $MODS; do packages+=("mods/$id.smod"); done
+          for id in $MODS; do
+            if [ -f "mods-0.9.1/$id.smod" ]; then packages+=("mods-0.9.1/$id.smod"); else packages+=("mods/$id.smod"); fi
+          done
           echo "mods: ${packages[*]}"
           RUSTFLAGS="-C prefer-dynamic" python3 tools/android_native_sdk.py mods native-libs "${packages[@]}" --profile fast
           ls -la native-libs
