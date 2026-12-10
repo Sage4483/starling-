@@ -58,6 +58,7 @@ jobs:
           cd starling
           git init -q .
           git apply --verbose "$GITHUB_WORKSPACE/hanhua-091.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/hanhua-ui-091.patch"
           git apply --verbose "$GITHUB_WORKSPACE/jei-zh-091.patch"
           git apply --verbose "$GITHUB_WORKSPACE/mods-seed.patch"
           git apply --verbose "$GITHUB_WORKSPACE/bugfix-091.patch"
