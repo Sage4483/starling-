@@ -62,6 +62,7 @@ jobs:
           git apply --verbose "$GITHUB_WORKSPACE/mods-seed.patch"
           git apply --verbose "$GITHUB_WORKSPACE/bugfix-091.patch"
           git apply --verbose "$GITHUB_WORKSPACE/mods-shipped-091.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/mods-built-091.patch"
           git apply --verbose "$GITHUB_WORKSPACE/mods-targets-091.patch"
           git apply --verbose "$GITHUB_WORKSPACE/mods-tool-091.patch"
           mkdir -p mods
@@ -155,6 +156,9 @@ jobs:
         working-directory: starling
         env:
           RUSTFLAGS: -C prefer-dynamic
+          # The release this source tree is: the store's builds.json lists it, so the store serves
+          # libraries for this APK and its Compile works.
+          SUNRISE_ANDROID_BUILD_COMMIT: 8eb271b31629aa7941618596b70ca93fc576fcb5
         run: |
           set -e
           python3 packaging/android/build_apk.py --abi arm64-v8a --profile fast
