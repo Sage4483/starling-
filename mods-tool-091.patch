@@ -1,5 +1,5 @@
 diff --git a/crates/sunrise-mod-api-gen/src/patch.rs b/crates/sunrise-mod-api-gen/src/patch.rs
-index ef85e743..f90b10af 100644
+index ef85e743..a0b81e38 100644
 --- a/crates/sunrise-mod-api-gen/src/patch.rs
 +++ b/crates/sunrise-mod-api-gen/src/patch.rs
 @@ -466,6 +466,42 @@ impl Source {
@@ -19,8 +19,8 @@ index ef85e743..f90b10af 100644
 +            }
 +            // A crate the layout lists by its modules alone is still a crate the mirror can read: a
 +            // copied `use sunrise_client::…` names its modules, and the game kept it as a domain, so
-+            // `load` skipped it. Read its tree here instead.
-+            if !known
++            // `load` skipped it. Read its tree here instead, whenever the module asked for is missing.
++            if !self.files.contains_key(path)
 +                && !first.is_empty()
 +                && let Ok((_, lib)) = crate::source::crate_root(&self.root, &first)
 +            {
