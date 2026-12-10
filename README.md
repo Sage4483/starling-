@@ -37,3 +37,16 @@ README.md
 - keystore 固定，覆盖升级不掉存档；但与官方版签名不同，**不能直接覆盖官方客户端**，先卸载官方版并备份游戏目录。
 - 登录修复只处理客户端侧的登录握手，**账号本身仍需你有正版**；无法登录时先确认系统时间准确、网络能直连微软登录域名。
 - 仓库里带 keystore，公开仓库等于公开签名私钥，建议保持 Private 或换自己的密钥。
+
+## 0.9.1 分支 `mods091`
+
+本仓库只管**汉化**。0.9.1 的补丁放在分支 `mods091`：
+
+| 文件 | 内容 |
+| --- | --- |
+| `hanhua-091.patch` | Starling 334 条 + Sunrise 578 条界面文案 |
+| `hanhua-ui-091.patch` | 控制中心（`android_control_ui.rs`）+ 启动器页面（`launcher_pages.rs`）693 条 |
+| `jei-zh-091.patch` | JEI 641 条 |
+| `bugfix-091.patch` | 0.9.0 那批修复在 0.9.1 上的重修 |
+
+模组编译、`native-libs` 注入、商店 built 号这些东西**不在本仓库**，全在 `Sage4483/starling-modlib`（工作流 `build-mods-091.yml`）。
