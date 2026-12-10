@@ -37,11 +37,13 @@ jobs:
           git init -q .
           git apply --verbose "$GITHUB_WORKSPACE/hanhua-091.patch"
           git apply --verbose "$GITHUB_WORKSPACE/jei-zh-091.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/hanhua-ui-091.patch"
+          test -f crates/sunrise-client/src/hanhua.rs
           echo "SUNRISE_ANDROID_KEYSTORE=/tmp/kit/starling.keystore" >> $GITHUB_ENV
           echo "SUNRISE_ANDROID_KEY_ALIAS=starling" >> $GITHUB_ENV
           echo "SUNRISE_ANDROID_STORE_PASSWORD=starling123" >> $GITHUB_ENV
           echo "SUNRISE_ANDROID_KEY_PASSWORD=starling123" >> $GITHUB_ENV
-          python3 -c "import json;a=json.load(open('crates/starling-platform/assets/lang/zh_cn.json'));b=json.load(open('crates/sunrise-client/assets/sunrise/lang/zh_cn.json'));c=json.load(open('extras/mods/jei/assets/jei/lang/zh_cn.json'));print('Starling',len(a),'Sunrise',len(b),'JEI',len(c));assert len(a)==334 and len(b)==578 and len(c)==641"
+          python3 -c "import json;a=json.load(open('crates/starling-platform/assets/lang/zh_cn.json'));b=json.load(open('crates/sunrise-client/assets/sunrise/lang/zh_cn.json'));c=json.load(open('extras/mods/jei/assets/jei/lang/zh_cn.json'));d=json.load(open('crates/sunrise-client/src/hanhua_zh.json'));print('Starling',len(a),'Sunrise',len(b),'JEI',len(c),'UI',len(d));assert len(a)==334 and len(b)==578 and len(c)==641 and len(d)>=3000"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -75,7 +77,7 @@ jobs:
           ls -l target/android/*.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: apk-zh-091
+          name: apk-zh-091-ui
           path: starling/target/android/starling-*.apk
           if-no-files-found: error
           retention-days: 30
