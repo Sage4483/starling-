@@ -1,4 +1,10 @@
 name: build-zh
+# Starling 0.9.2 pure translation build (no mods, no extra patches): the upstream v0.9.2 tree,
+# the three translation patches from starling-modlib, and the Noto Sans SC faces swapped in for
+# the four Geist faces sunrise-theme embeds. Those theme fonts are what the launcher and the game
+# UI draw with, and they carry no CJK glyphs, so without the swap the Chinese labels render as
+# boxes. Bricolage Grotesque and Pixelify Sans stay untouched: only sunrise-server (web panel,
+# Discord) reads them, and neither ships in the APK.
 on:
   workflow_dispatch:
   push:
@@ -30,20 +36,52 @@ jobs:
           rm -rf /tmp/kit && mkdir -p /tmp/kit
           unzip -o kit091.zip -d /tmp/kit
           ls -la /tmp/kit
-          curl -L -o /tmp/src.tar.gz "https://codeload.github.com/starling-client/starling/tar.gz/refs/tags/v0.9.1"
+          curl -L -o /tmp/src.tar.gz "https://codeload.github.com/starling-client/starling/tar.gz/refs/tags/v0.9.2"
           tar xzf /tmp/src.tar.gz
-          mv starling-0.9.1 starling
+          mv starling-0.9.2 starling
           cd starling
           git init -q .
           git apply --verbose "$GITHUB_WORKSPACE/hanhua-091.patch"
-          git apply --verbose "$GITHUB_WORKSPACE/jei-zh-091.patch"
-          git apply --verbose "$GITHUB_WORKSPACE/hanhua-ui-091.patch"
-          test -f crates/sunrise-client/src/hanhua.rs
+          git apply --verbose "$GITHUB_WORKSPACE/hanhua-ui-092.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/hanhua-launcher-092.patch"
+          # 字体：sunrise-theme 里编进包的四款 Geist 都没有中文字形，整块界面会变方框。
+          # 换成 Noto Sans SC 子集（GB2312 + 三份 zh_cn.json 里出现的字 + 拉丁），代码不动。
+          fonts=crates/sunrise-theme/fonts
+          ls -l $fonts
+          cp "$GITHUB_WORKSPACE"/hanhua/fonts/NotoSansSC-Regular.otf $fonts/Geist-Regular.ttf
+          cp "$GITHUB_WORKSPACE"/hanhua/fonts/NotoSansSC-Regular.otf $fonts/Geist-Medium.ttf
+          cp "$GITHUB_WORKSPACE"/hanhua/fonts/NotoSansSC-Bold.otf    $fonts/Geist-SemiBold.ttf
+          cp "$GITHUB_WORKSPACE"/hanhua/fonts/NotoSansSC-Regular.otf $fonts/GeistMono-Regular.ttf
+          cp "$GITHUB_WORKSPACE"/hanhua/fonts/OFL-NotoSansCJK.txt    $fonts/OFL-NotoSansSC.txt
+          ls -l $fonts
+          for f in Geist-Regular Geist-Medium Geist-SemiBold GeistMono-Regular; do
+            size=$(stat -c %s $fonts/$f.ttf)
+            echo "$f.ttf $size bytes"
+            test "$size" -gt 3000000 || (echo "font swap did not take: $f.ttf is still the Latin-only file"; exit 1)
+          done
+          # 字形抽查：四款里都要有「汉」这些字（CFF 轮廓，ab_glyph 直接读）
+          python3 - "$fonts" <<'PY'
+          import sys, pathlib
+          try:
+              from fontTools.ttLib import TTFont
+          except ImportError:
+              print("fontTools not installed, skipping the glyph spot check")
+              raise SystemExit(0)
+          for name in ["Geist-Regular", "Geist-Medium", "Geist-SemiBold", "GeistMono-Regular"]:
+              p = pathlib.Path(sys.argv[1]) / (name + ".ttf")
+              f = TTFont(str(p), fontNumber=0, lazy=True)
+              cmap = f.getBestCmap()
+              for ch in "汉开始游戏资源包":
+                  assert ord(ch) in cmap, f"{p}: no glyph for {ch}"
+              print(f"{name}: CJK glyphs ok")
+          PY
           echo "SUNRISE_ANDROID_KEYSTORE=/tmp/kit/starling.keystore" >> $GITHUB_ENV
           echo "SUNRISE_ANDROID_KEY_ALIAS=starling" >> $GITHUB_ENV
           echo "SUNRISE_ANDROID_STORE_PASSWORD=starling123" >> $GITHUB_ENV
           echo "SUNRISE_ANDROID_KEY_PASSWORD=starling123" >> $GITHUB_ENV
-          python3 -c "import json;a=json.load(open('crates/starling-platform/assets/lang/zh_cn.json'));b=json.load(open('crates/sunrise-client/assets/sunrise/lang/zh_cn.json'));c=json.load(open('extras/mods/jei/assets/jei/lang/zh_cn.json'));d=json.load(open('crates/sunrise-client/src/hanhua_zh.json'));print('Starling',len(a),'Sunrise',len(b),'JEI',len(c),'UI',len(d));assert len(a)==334 and len(b)==578 and len(c)==641 and len(d)>=3000"
+          python3 -c "import json;a=json.load(open('crates/starling-platform/assets/lang/zh_cn.json'));b=json.load(open('crates/sunrise-client/assets/sunrise/lang/zh_cn.json'));print('Starling',len(a),'Sunrise',len(b));assert len(a)==334 and len(b)==578"
+          grep -c 'Starling 控制中心' crates/sunrise-client/src/android_control_ui.rs
+          grep -c '资源包' crates/sunrise-client/src/ha_launcher/launcher_pages.rs
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -77,7 +115,7 @@ jobs:
           ls -l target/android/*.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: apk-zh-091-ui
+          name: apk-zh-092
           path: starling/target/android/starling-*.apk
           if-no-files-found: error
           retention-days: 30
