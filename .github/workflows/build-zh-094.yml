@@ -1,0 +1,241 @@
+name: build-zh-094
+# Starling 0.9.4 pure translation build, run in this repository (Sage4483/starling-).
+# No third-party mods bundled, no gameplay patches; build identity matches upstream 0.9.4 exactly:
+#   SUNRISE_ANDROID_BUILD_COMMIT = 3cf55a429c71ea39875625da14b68be9862d769e (v0.9.4 commit)
+#   SUNRISE_GAME_BUILD_ID        = e8f7d1528fd3384287110e52b62f770e0bae0df6 (0.9.4's game build,
+#                                  upstream android.yml default — keeps 0.9.3's store mods)
+# Tree is staged (prebuilt_game.py stage --widen) as upstream's arm64 release stages it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: checkout-own
+        uses: actions/checkout@v4
+      - name: swap
+        run: |
+          set -e
+          where=/mnt
+          size=12G
+          avail=$(df --output=avail -BG "$where" 2>/dev/null | tail -1 | tr -dc 0-9)
+          if [ "${avail:-0}" -lt 30 ]; then where=$RUNNER_TEMP; size=12G; fi
+          sudo fallocate -l "$size" "$where/release.swap"
+          sudo chmod 600 "$where/release.swap"
+          sudo mkswap "$where/release.swap" > /dev/null
+          sudo swapon "$where/release.swap"
+          sudo sysctl -w vm.swappiness=60
+          sudo sysctl -w vm.vfs_cache_pressure=50
+          free -h
+          echo "CARGO_BUILD_JOBS=3" >> "$GITHUB_ENV"
+      - name: prep
+        run: |
+          set -ex
+          test -f kit091.zip || (echo "MISSING kit091.zip in repo root"; exit 1)
+          rm -rf /tmp/kit && mkdir -p /tmp/kit
+          unzip -o kit091.zip -d /tmp/kit "starling.keystore"
+          ls -l /tmp/kit
+          curl -sSL --retry 3 -o /tmp/src.tar.gz "https://codeload.github.com/starling-client/starling/tar.gz/refs/tags/v0.9.4"
+          tar xzf /tmp/src.tar.gz
+          mv starling-0.9.4 starling
+          cd starling
+          git init -q .
+          git config user.email ci@starling.local
+          git config user.name starling-ci
+          # 与 modlib 0.9.4 工作流一致的汉化补丁序列（纯汉化，不含任何 mods-* 玩法/塞 mod 补丁）
+          git apply --verbose "$GITHUB_WORKSPACE/hanhua-091.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/hanhua-ui-093.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/jei-zh-091.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/mods-built-091.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/hanhua-launcher-092.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/bundle-java-mirror-092.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/hanhua-text-093.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/controllers-zh-093.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/hanhua-touch-093.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/hanhua-font-093.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/font-frame-reset-093.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/font-patch-lifecycle-093.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/hanhua-094.patch"
+          # 主题字体换成 Noto Sans SC 子集，附 OFL 许可文件
+          fonts=crates/sunrise-theme/fonts
+          cp "$GITHUB_WORKSPACE"/hanhua/fonts/NotoSansSC-Regular.otf $fonts/Geist-Regular.ttf
+          cp "$GITHUB_WORKSPACE"/hanhua/fonts/NotoSansSC-Regular.otf $fonts/Geist-Medium.ttf
+          cp "$GITHUB_WORKSPACE"/hanhua/fonts/NotoSansSC-Bold.otf    $fonts/Geist-SemiBold.ttf
+          cp "$GITHUB_WORKSPACE"/hanhua/fonts/NotoSansSC-Regular.otf $fonts/GeistMono-Regular.ttf
+          cp "$GITHUB_WORKSPACE"/hanhua/fonts/OFL-NotoSansCJK.txt    $fonts/OFL-NotoSansSC.txt
+          for f in Geist-Regular Geist-Medium Geist-SemiBold GeistMono-Regular; do
+            size=$(stat -c %s $fonts/$f.ttf)
+            echo "$f.ttf $size bytes"
+            test "$size" -gt 3000000 || (echo "font swap did not take: $f.ttf"; exit 1)
+          done
+          # 内置 Java 运行时：首次启动解包，不去 GitHub 下 38 MB
+          mkdir -p packaging/android/jre
+          curl -sSL --retry 3 -o packaging/android/jre/jre25-android-arm64.tar.xz \
+            "https://github.com/AngelAuraMC/angelauramc-openjdk-build/releases/download/download_jre25/jre25-android-arm64.tar.xz"
+          echo "d3eb7afe2240c26728a1bb440502c5f18ac3883e932d202dd7f0c9bcbbce4c37  packaging/android/jre/jre25-android-arm64.tar.xz" | sha256sum -c -
+          # 断言补丁真的落到了源码里
+          grep -q 'bmclapi2.bangbang93.com' crates/starling-account/src/files.rs
+          grep -q 'fn put_java_runtime' crates/sunrise-client/src/preparer.rs
+          grep -q 'env.setdefault("SUNRISE_ANDROID_BUILD_COMMIT"' packaging/android/build_apk.py
+          grep -q '一个布局最多放' crates/sunrise-client/src/android_control_ui.rs
+          grep -q '原生模组已更新' crates/starling-catalog/src/lib.rs
+          grep -q '暂无消息' crates/sunrise-client/src/ha_launcher/launcher_pages.rs
+          test -s crates/sunrise-client-render/src/cjk_fallback.hex
+          # stage 从 HEAD 取文件，先把汉化补丁提交进本地 git（不改变传给编译器的 build id）
+          git add -A
+          git commit -qm "0.9.4 pure Chinese translation"
+          echo "SUNRISE_ANDROID_KEYSTORE=/tmp/kit/starling.keystore" >> $GITHUB_ENV
+          echo "SUNRISE_ANDROID_KEY_ALIAS=starling" >> $GITHUB_ENV
+          echo "SUNRISE_ANDROID_STORE_PASSWORD=starling123" >> $GITHUB_ENV
+          echo "SUNRISE_ANDROID_KEY_PASSWORD=starling123" >> $GITHUB_ENV
+          # 与上游 0.9.4 android.yml 一致的 build 身份
+          echo "SUNRISE_ANDROID_BUILD_COMMIT=3cf55a429c71ea39875625da14b68be9862d769e" >> $GITHUB_ENV
+          echo "SUNRISE_GAME_BUILD_ID=e8f7d1528fd3384287110e52b62f770e0bae0df6" >> $GITHUB_ENV
+          python3 -c "import json;a=json.load(open('crates/starling-platform/assets/lang/zh_cn.json'));b=json.load(open('crates/sunrise-client/assets/sunrise/lang/zh_cn.json'));c=json.load(open('extras/mods/jei/assets/jei/lang/zh_cn.json'));d=json.load(open('extras/mods/controllers/assets/sunrise_controllers/lang/zh_cn.json'));print('Starling',len(a),'Sunrise',len(b),'JEI',len(c),'Controllers',len(d));assert len(a)==334 and len(b)==578"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: sdk
+        run: |
+          set -e
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "build-tools;35.0.0" "platforms;android-36" "ndk;28.2.13676358" > /dev/null
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> $GITHUB_ENV
+      - name: rust
+        working-directory: starling
+        run: |
+          bash tools/ci/rustup_install.sh --profile minimal --component rust-src --target aarch64-linux-android
+          cargo install cargo-ndk --version 3.5.4 --locked
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: starling
+      - name: stage the game as upstream's release does
+        working-directory: starling
+        env:
+          SUNRISE_FN_SKIP_SERVER: "1"
+        run: |
+          set -ex
+          staged=$(python3 tools/prebuilt_game.py stage "$RUNNER_TEMP/staging" --widen | tail -1)
+          rsync -a --delete --exclude .git --exclude target "$staged/" ./
+          ls functions.json internals.json loops.json
+          grep -q 'Starling 控制中心' crates/sunrise-client/src/android_control_ui.rs
+          grep -q '暂无消息' crates/sunrise-client/src/ha_launcher/launcher_pages.rs
+          grep -q '一个布局最多放' crates/sunrise-client/src/android_control_ui.rs
+          test -s crates/sunrise-client-render/src/cjk_fallback.hex
+          echo "d3eb7afe2240c26728a1bb440502c5f18ac3883e932d202dd7f0c9bcbbce4c37  packaging/android/jre/jre25-android-arm64.tar.xz" | sha256sum -c -
+      - name: prepare the mod API as dylibs
+        working-directory: starling
+        run: python3 tools/android_native_sdk.py prepare
+      - name: build
+        working-directory: starling
+        env:
+          RUSTFLAGS: -C prefer-dynamic
+          SUNRISE_ANDROID_BUILD_COMMIT: 3cf55a429c71ea39875625da14b68be9862d769e
+          SUNRISE_GAME_BUILD_ID: e8f7d1528fd3384287110e52b62f770e0bae0df6
+        run: |
+          set -e
+          java -version
+          rustc -V
+          python3 packaging/android/build_apk.py --abi arm64-v8a --profile fast
+          ls -l target/android/*.apk
+      - name: verify APK and compute checksums
+        working-directory: starling
+        run: |
+          python3 - <<'PY'
+          import glob, json, zipfile, io, hashlib
+          apk = glob.glob("target/android/starling-*.apk")[0]
+          print("apk", apk)
+          z = zipfile.ZipFile(apk)
+          names = set(z.namelist())
+          assert "assets/jre25-android-arm64.tar.xz" in names
+          assert z.getinfo("assets/jre25-android-arm64.tar.xz").file_size == 38031580
+          shipped = [n for n in names if n.startswith("assets/native-libs/")]
+          print("shipped native-libs entries", len(shipped))
+          assert not shipped, f"third-party native libs found in pure translation APK: {shipped[:3]}"
+          kit = zipfile.ZipFile(io.BytesIO(z.read("assets/prepare-kit.zip")))
+          m = json.loads(kit.read("exporters/manifest.json"))
+          missing = [c for c in m["classes"] if "exporters/" + c not in kit.namelist()]
+          assert not missing
+          print("exporter classes", len(m["classes"]), "jre bytes", 38031580)
+          sos = {n: z.read(n) for n in names if n.startswith("lib/arm64-v8a/") and n.endswith(".so")}
+          print("so count", len(sos))
+          allso = b"\n".join(sos.values())
+          for s in [b"bmclapi2.bangbang93.com", "Starling 控制中心".encode(), "资源包".encode(), "暂无消息".encode()]:
+              print(s[:26], allso.count(s))
+              assert allso.count(s) > 0
+          game_build = b"e8f7d1528fd3384287110e52b62f770e0bae0df6"
+          apk_commit = b"3cf55a429c71ea39875625da14b68be9862d769e"
+          bad_build = b"4dd63858a1eba1ab8d52d0f5d8912eeff2ea14ef"
+          gb = sum(d.count(game_build) for d in sos.values())
+          ac = sum(d.count(apk_commit) for d in sos.values())
+          bb = sum(d.count(bad_build) for d in sos.values())
+          print("game build", gb, "apk commit", ac, "old 0.9.2 build", bb)
+          assert gb > 0 and ac > 0 and bb == 0
+          raw = open(apk, "rb").read()
+          with open("../apk-info.txt", "w") as f:
+              f.write(f"APK_PATH={apk}\n")
+              f.write(f"SIZE={len(raw)}\n")
+              f.write(f"MD5={hashlib.md5(raw).hexdigest()}\n")
+              f.write(f"SHA256={hashlib.sha256(raw).hexdigest()}\n")
+              f.write(f"GB={gb}\nAC={ac}\n")
+          PY
+          cat ../apk-info.txt
+      - name: publish GitHub Release in this repo
+        working-directory: starling
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -ex
+          source ../apk-info.txt
+          A2=$(ls $ANDROID_HOME/build-tools/*/aapt2 | head -1)
+          AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | head -1)
+          $A2 dump badging "$APK_PATH" | head -2
+          $AS verify --print-certs "$APK_PATH" | head -2
+          cp "$APK_PATH" ../Starling-0.9.4-arm64-zh.apk
+          cd ..
+          cat > notes.md <<EOF
+          ## 这个包是什么
+
+          Starling 0.9.4 纯汉化包：上游 v0.9.4 + modlib 0.9.4 用的全部汉化/中文字体补丁，不塞任何第三方 mod，不改玩法逻辑。
+
+          ## 汉化与字体
+
+          - 语言包：Starling 334 条 + Sunrise 578 条，外加内置 JEI（641 条）与手柄（279 条）的中文词表
+          - 界面文案：控制中心、启动器页面、21 个启动器文件、0.9.3/0.9.4 新增文案（按钮上限、模组更新提示、News 公告页按钮与空提示）
+          - 触控/手柄界面词表汉化
+          - 字体：四款 Geist 换 Noto Sans SC（附 OFL 1.1 许可），并打上 CJK 像素回退（hanhua-font-093）与字形图集缓存修复（font-frame-reset / font-patch-lifecycle），中文不缺字、不因缓存空白而消失
+
+          ## 官方编译源与 build（未改）
+
+          - 按上游官方 0.9.4 的方式：游戏 build（SUNRISE_GAME_BUILD_ID）= \`e8f7d1528fd3384287110e52b62f770e0bae0df6\`（0.9.4 沿用 0.9.3 的 build，模组库通用），APK 提交号 = \`3cf55a429c71ea39875625da14b68be9862d769e\`
+          - 按上游 release 同款 staged 流程编译；构建时核过库里有 e8f7d152（$GB 处）与 3cf55a42（$AC 处），没有 0.9.2 的旧 build 号
+          - 同时保留：游戏文件走 BMCLAPI 镜像（失败回退官方、sha1 校验不变）、38 MB OpenJDK 25 内置进 APK 免首启下载
+
+          ## 信息
+
+          - 包名 \`io.github.juanluci.starling\`，versionName \`0.9.4\`，versionCode \`19\`，arm64-v8a，签名 \`CN=Starling ZH\`，可覆盖旧汉化包
+          - 大小：$SIZE 字节
+          - md5：\`$MD5\`
+          - sha256：\`$SHA256\`
+
+          构建仓库：\`$GITHUB_REPOSITORY\`（本纯汉化仓库），workflow \`build-zh-094\`，run \`$GITHUB_RUN_ID\`。
+          EOF
+          if gh release view v0.9.4-zh-r1 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit v0.9.4-zh-r1 -R "$GITHUB_REPOSITORY" --title "starling 0.9.4 汉化（纯汉化 · 官方编译源可用）" --notes-file notes.md --latest
+          else
+            gh release create v0.9.4-zh-r1 -R "$GITHUB_REPOSITORY" --title "starling 0.9.4 汉化（纯汉化 · 官方编译源可用）" --notes-file notes.md
+          fi
+          gh release upload v0.9.4-zh-r1 Starling-0.9.4-arm64-zh.apk -R "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-zh-094-jre
+          path: starling/target/android/starling-*.apk
+          if-no-files-found: error
+          retention-days: 30
